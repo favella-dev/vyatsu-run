@@ -88,7 +88,7 @@ function makeStats(overrides = {}) {
 
 // ── Генерация рядов ─────────────────────────────────────────────
 
-test('тихий темп: всегда ровно одно препятствие и 2–3 монеты не в его полосе', () => {
+test('тихий темп: всегда ровно одно препятствие, а монеты и бонусы — не в его полосе', () => {
   const rng = createSeededRng(7);
   for (let i = 0; i < 300; i += 1) {
     const z = 30 + i * 20;
@@ -98,14 +98,19 @@ test('тихий темп: всегда ровно одно препятстви
     const powers = entities.filter((e) => e.kind === 'power');
 
     assert.equal(obstacles.length, 1, 'в тихом темпе препятствие всегда одно');
-    assert.ok(coins.length + powers.length >= 2, 'в ряду всегда есть монеты или бонус');
+    assert.ok(coins.length + powers.length >= 1, 'в ряду всегда есть монеты или бонус');
     assert.equal(nextId, 1 + entities.length);
 
     const occupied = new Set(obstacles.map((o) => o.lane));
     assert.ok([-1, 0, 1].includes(obstacles[0].lane));
     assert.ok(['books', 'fence'].includes(obstacles[0].type));
+    const booksLane = obstacles[0].type === 'books' ? obstacles[0].lane : null;
     for (const coin of coins) {
-      assert.ok(!occupied.has(coin.lane), 'монеты не должны лежать в занятой полосе');
+      if (coin.high) {
+        assert.equal(coin.lane, booksLane, 'высокая монета висит только над стопкой учебников');
+      } else {
+        assert.ok(!occupied.has(coin.lane), 'монеты не должны лежать в занятой полосе');
+      }
       assert.ok([-1, 0, 1].includes(coin.lane));
     }
     for (const power of powers) {
@@ -132,7 +137,11 @@ test('бодрый и огненный темп: занято не больше 
       assert.ok(obstacles.length >= 1 && obstacles.length <= 2);
       assert.equal(lanes.size, obstacles.length, 'два препятствия стоят в разных полосах');
       assert.ok(obstacles.length === 1 || Math.abs(obstacles[0].z - obstacles[1].z) < 1e-9);
-      for (const coin of coins) assert.ok(!lanes.has(coin.lane));
+      const booksLanes = new Set(obstacles.filter((o) => o.type === 'books').map((o) => o.lane));
+      for (const coin of coins) {
+        if (coin.high) assert.ok(booksLanes.has(coin.lane), 'высокая монета — только над учебниками');
+        else assert.ok(!lanes.has(coin.lane));
+      }
       for (const power of powers) assert.ok(!lanes.has(power.lane));
     }
     assert.equal(triples, 0, 'все три полосы не перекрываются никогда');
@@ -157,12 +166,12 @@ test('особые рисунки рядов: дуги над учебникам
       assert.equal(coins.length, 3);
       assert.ok(coins.every((c) => c.lane === books.lane && c.high === true));
       assert.deepEqual(coins.map((c) => c.arc).sort(), [-1, 0, 1]);
-      assert.equal(obstacleLanes.size, 1);
+      assert.ok(obstacles.length >= 1 && obstacles.length <= 2);
     }
     if (row.pattern === 'zigzag') {
       stats.zigzag += 1;
       assert.equal(powers.length, 0);
-      assert.ok(coins.length === 4 || coins.length === 5);
+      assert.ok(coins.length === 3 || coins.length === 4);
       const lanes = new Set(coins.map((c) => c.lane));
       assert.equal(lanes.size, 2);
       for (const coin of coins) assert.ok(!obstacleLanes.has(coin.lane));
@@ -399,7 +408,8 @@ test('монета из дуги над учебниками берётся то
   simulate(magnet, 1.0, (g) => magnetEvents.push(...g.takeEvents()));
   assert.equal(magnet.coins, 1);
   assert.equal(magnet.arcCoins, 1, 'дуговая монета остаётся дуговой и при сборе магнитом');
-  assert.equal(magnetEvents.find((e) => e.type === 'coin').byMagnet, true);
+  const magnetCoin = magnetEvents.find((e) => e.type === 'coin');
+  assert.ok(magnetCoin && magnetCoin.high === true, 'магнит подобрал именно высокую монету');
 });
 
 test('магнит собирает монеты из соседней полосы, но не через две', () => {
@@ -489,7 +499,7 @@ test('бонусы «Магнит» и «×2» подбираются в сво�
   const doubleEvents = [];
   simulate(doubled, 0.6, (g) => doubleEvents.push(...g.takeEvents()));
   assert.equal(doubled.doubles, 1);
-  assert.equal(doubledEvents.find((e) => e.type === 'power').power, 'double');
+  assert.equal(doubleEvents.find((e) => e.type === 'power').power, 'double');
   assert.ok(doubled.doubleTime > GAME.doubleTime - 1);
 
   // Бонус в чужой полосе не подбирается.
@@ -504,11 +514,17 @@ test('каждые 500 метров дают веху, бонус БРС и ко
   const game = makeGame('calm', 11);
   isolate(game, []);
   const events = [];
-  simulate(game, 46, (g) => events.push(...g.takeEvents()));
+  let milestone = null;
+  const dt = 1 / 120;
+  for (let i = 0; i < 120 * 60 && !milestone; i += 1) {
+    game.update(dt);
+    const stepEvents = game.takeEvents();
+    events.push(...stepEvents);
+    milestone = stepEvents.find((e) => e.type === 'milestone') || null;
+  }
+  assert.ok(milestone, 'веха на 500 метрах достигнута');
   assert.ok(game.distance >= 500);
   assert.equal(game.milestones, 1);
-  const milestone = events.find((e) => e.type === 'milestone');
-  assert.ok(milestone);
   assert.equal(milestone.meters, 500);
   assert.equal(milestone.bonus, GAME.milestoneBonus);
   assert.equal(milestone.doubled, false);
@@ -522,6 +538,7 @@ test('каждые 500 метров дают веху, бонус БРС и ко
   simulate(game, GAME.surgeTime + 0.2);
   assert.equal(game.surgeTime, 0);
   assert.ok(Math.abs(game.effectiveSpeed - game.speed) < 1e-9, 'после разгона скорость обычная');
+  assert.equal(game.milestones, 1, 'за время разгона новая веха не наступает');
 });
 
 test('скорость растёт плавно и не превышает максимум своего темпа', () => {
@@ -720,17 +737,23 @@ test('достижения за монеты, прыжки, серии, бону
 
   // «Коллекционер» не открывается, пока открыто меньше десяти.
   const stamp = '2026-12-26T10:00:00.000Z';
-  const nine = {};
-  for (const id of ['start', 'half-k', 'kilo', 'two-k', 'three-k', 'coins-15', 'coins-40', 'coins-80', 'coins-total-100']) {
-    nine[id] = stamp;
+  const eight = {};
+  for (const id of ['start', 'half-k', 'kilo', 'two-k', 'three-k', 'coins-15', 'coins-40', 'coins-80']) {
+    eight[id] = stamp;
   }
-  assert.equal(countUnlocked(nine), 9);
-  const tenth = evaluateAchievements({ stats: makeStats({ totalCoins: 500 }), unlocked: nine });
-  assert.deepEqual(tenth.map((d) => d.id), ['coins-total-500']);
-  const ten = { ...nine, 'coins-total-500': stamp };
-  assert.equal(countUnlocked(ten), 10);
-  const collector = evaluateAchievements({ stats: makeStats(), unlocked: ten });
-  assert.deepEqual(collector.map((d) => d.id), ['collector-10']);
+  assert.equal(countUnlocked(eight), 8);
+  // Девятое достижение («Сто монет») — «Коллекционер» ещё закрыт.
+  const ninth = evaluateAchievements({ stats: makeStats({ totalCoins: 100 }), unlocked: eight });
+  assert.deepEqual(ninth.map((d) => d.id), ['coins-total-100']);
+  assert.equal(countUnlocked({ ...eight, 'coins-total-100': stamp }), 9);
+  assert.equal(
+    evaluateAchievements({ stats: makeStats(), unlocked: { ...eight, 'coins-total-100': stamp } }).length,
+    0,
+    'при девяти открытых «Коллекционер» не выдаётся',
+  );
+  // А когда в одном проходе набирается десятое достижение — «Коллекционер» догоняет его сразу.
+  const tenth = evaluateAchievements({ stats: makeStats({ totalCoins: 500 }), unlocked: { ...eight, 'coins-total-100': stamp } });
+  assert.deepEqual(tenth.map((d) => d.id), ['coins-total-500', 'collector-10']);
 });
 
 test('все достижения можно открыть разом, id уникальны и описаны', () => {

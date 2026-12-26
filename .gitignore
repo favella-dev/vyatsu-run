@@ -1,0 +1,7 @@
+# Зависимостей нет — это статический сайт.
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
