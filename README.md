@@ -171,7 +171,7 @@ node scripts/serve.mjs 5173 0.0.0.0
 ## Тесты
 
 ```bash
-node --test tests/
+node --test tests/*.test.mjs
 ```
 
 20 тестов на чистой логике (`js/game.js`, `js/storage.js`, `js/utils.js`): генерация рядов,
