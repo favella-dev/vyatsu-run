@@ -76,6 +76,9 @@ export class SoundKit {
       case 'jump':
         this.tone({ freq: 360, endFreq: 690, duration: 0.14, type: 'triangle', gain: 0.032 });
         break;
+      case 'slide':
+        this.tone({ freq: 330, endFreq: 175, duration: 0.13, type: 'triangle', gain: 0.026 });
+        break;
       case 'coin':
         this.tone({ freq: 880, endFreq: 880, duration: 0.055, type: 'sine', gain: 0.03 });
         this.tone({ freq: 1245, endFreq: 1245, duration: 0.07, type: 'sine', gain: 0.022, delay: 0.045 });

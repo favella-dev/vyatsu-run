@@ -123,6 +123,7 @@ export class Renderer {
 
     this.drawSky(ctx, time);
     this.drawBackdrop(ctx);
+    this.drawHaze(ctx);
     this.drawGround(ctx, state);
     this.drawScenery(ctx, state);
     this.drawAuras(ctx, state, time);
@@ -165,6 +166,28 @@ export class Renderer {
     circle(ctx, sunX, sunY, unit * 0.18);
     ctx.fill();
 
+    // Мягкие солнечные лучи расходятся от солнца к краям неба.
+    ctx.fillStyle = 'rgba(255, 246, 220, 0.075)';
+    ctx.beginPath();
+    ctx.moveTo(sunX, sunY);
+    ctx.lineTo(0, horizonY * 0.1);
+    ctx.lineTo(0, horizonY * 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(sunX, sunY);
+    ctx.lineTo(w * 0.38, horizonY * 1.04);
+    ctx.lineTo(w * 0.56, horizonY * 1.04);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 246, 220, 0.055)';
+    ctx.beginPath();
+    ctx.moveTo(sunX, sunY);
+    ctx.lineTo(w * 0.72, horizonY * 1.04);
+    ctx.lineTo(w * 0.84, horizonY * 1.04);
+    ctx.closePath();
+    ctx.fill();
+
     // Облака: медленно плывут, поэтому сцена не выглядит застывшей.
     const clouds = [
       [0.12, 0.14, 0.78, 5],
@@ -178,6 +201,23 @@ export class Renderer {
       const x = wrap(cx * w + time * speed, span) - 90;
       const y = horizonY * cy;
       this.drawCloud(ctx, x, y, unit * 0.62 * size, 0.7 - i * 0.08);
+    }
+
+    // Птицы неспешно тянутся вдоль аллеи.
+    ctx.strokeStyle = 'rgba(30, 62, 94, 0.4)';
+    ctx.lineWidth = Math.max(1.1, unit * 0.017);
+    ctx.lineCap = 'round';
+    const birdSpan = w + 60;
+    for (let i = 0; i < 3; i += 1) {
+      const bx = wrap(i * 0.31 * w + time * (5 + i * 2.2), birdSpan) - 30;
+      const by = horizonY * (0.34 + i * 0.11) + Math.sin(time * 1.3 + i * 2.1) * 3;
+      const bs = unit * (0.065 + i * 0.012);
+      const flap = Math.sin(time * 4.6 + i * 1.9) * 0.35;
+      ctx.beginPath();
+      ctx.moveTo(bx - bs, by - bs * (0.22 + flap));
+      ctx.quadraticCurveTo(bx - bs * 0.42, by - bs * 0.36, bx, by);
+      ctx.quadraticCurveTo(bx + bs * 0.42, by - bs * 0.36, bx + bs, by - bs * (0.22 + flap));
+      ctx.stroke();
     }
   }
 
@@ -266,6 +306,8 @@ export class Renderer {
     // Стена ризалита и лёгкие тени по краям.
     ctx.fillStyle = '#e9dcc5';
     ctx.fillRect(centerX, friezeTop, centerW, baseB - friezeTop);
+    ctx.fillStyle = 'rgba(255, 241, 208, 0.3)';
+    ctx.fillRect(centerX + centerW * 0.86, friezeTop, centerW * 0.14, baseB - friezeTop);
     ctx.fillStyle = 'rgba(120, 98, 70, 0.16)';
     const edgeW = Math.max(2, centerW * 0.04);
     ctx.fillRect(centerX, friezeTop, edgeW, baseB - friezeTop);
@@ -347,6 +389,18 @@ export class Renderer {
     }
   }
 
+  /** Тёплая дымка у линии горизонта смягчает здание и дальние деревья. */
+  drawHaze(ctx) {
+    const { w, horizonY, h } = this.layout;
+    const top = horizonY - Math.min(64, h * 0.08);
+    const haze = ctx.createLinearGradient(0, top, 0, horizonY + 2);
+    haze.addColorStop(0, 'rgba(255, 242, 214, 0)');
+    haze.addColorStop(0.72, 'rgba(255, 242, 214, 0.2)');
+    haze.addColorStop(1, 'rgba(255, 242, 214, 0.34)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, top, w, horizonY + 2 - top);
+  }
+
   // ── Земля, дорожка и разметка ──────────────────────────────────
 
   drawGround(ctx, state) {
@@ -360,6 +414,11 @@ export class Renderer {
     lawn.addColorStop(1, '#6da78c');
     ctx.fillStyle = lawn;
     ctx.fillRect(0, horizonY, w, h - horizonY);
+
+    // Мягкая тень у подножия здания и деревьев.
+    ctx.fillStyle = 'rgba(38, 84, 66, 0.18)';
+    ellipse(ctx, cx, horizonY + Math.max(6, h * 0.012), w * 0.46, Math.max(7, h * 0.022));
+    ctx.fill();
 
     // Солнечные полосы на траве (мягкие конусы от точки схода).
     ctx.fillStyle = 'rgba(255, 246, 220, 0.09)';
@@ -393,6 +452,20 @@ export class Renderer {
     band(-TRACK_HALF, -0.5, pBottom, '#d4dfe9');
     band(-0.5, 0.5, pBottom, '#dfe8ef');
     band(0.5, TRACK_HALF, pBottom, '#d4dfe9');
+
+    // Тёплый солнечный отблеск вдоль дорожки к горизонту.
+    const yTrack = horizonY + (L.baseY - horizonY) * pBottom;
+    const trackSheen = ctx.createLinearGradient(0, horizonY, 0, L.baseY);
+    trackSheen.addColorStop(0, 'rgba(255, 244, 214, 0.34)');
+    trackSheen.addColorStop(0.35, 'rgba(255, 244, 214, 0.09)');
+    trackSheen.addColorStop(1, 'rgba(255, 244, 214, 0)');
+    ctx.fillStyle = trackSheen;
+    ctx.beginPath();
+    ctx.moveTo(cx, horizonY);
+    ctx.lineTo(cx + TRACK_HALF * laneSpacing * pBottom, yTrack);
+    ctx.lineTo(cx - TRACK_HALF * laneSpacing * pBottom, yTrack);
+    ctx.closePath();
+    ctx.fill();
 
     // Бордюры по краям дорожки.
     const edge = (x, width, color) => {
@@ -454,6 +527,44 @@ export class Renderer {
         ctx.fill();
       }
     }
+
+    this.drawFallenLeaves(ctx, state);
+  }
+
+  /** Опавшие листья у бордюров: привязаны к дистанции, поэтому не «плывут» под ногами. */
+  drawFallenLeaves(ctx, state) {
+    const L = this.layout;
+    const { cx, horizonY, baseY, laneSpacing, unit } = L;
+    const dist = state.distance || 0;
+    const palette = ['#f2b13f', '#e8883a', '#d9b24c', '#f07a4a'];
+    const step = 2.8;
+    const first = Math.floor((dist - 3.2) / step);
+    const last = Math.floor((dist + GAME.farDistance) / step) + 1;
+
+    for (let n = first; n <= last; n += 1) {
+      for (const side of [-1, 1]) {
+        const seed = side > 0 ? 4.14 : 78.23;
+        const h1 = Math.abs(Math.sin(n * 12.9898 + seed) * 43758.5453) % 1;
+        const h2 = Math.abs(Math.sin(n * 39.346 + seed * 3.7) * 24634.6345) % 1;
+        const d = n * step - dist + (h1 - 0.5) * 1.5;
+        if (d < -3.2 || d > GAME.farDistance) continue;
+        const p = 1 / (1 + d * GAME.perspK);
+        const s = unit * p;
+        if (s < 2) continue;
+        const x = cx + side * (1.6 + h2 * 0.55) * laneSpacing * p;
+        const y = horizonY + (baseY - horizonY) * p + (h2 - 0.5) * 0.05 * s;
+        ctx.save();
+        ctx.globalAlpha = clamp01((GAME.farDistance - d) / 12) * 0.88;
+        ctx.translate(x, y);
+        ctx.rotate(h1 * TAU);
+        ctx.fillStyle = palette[Math.floor(h2 * 4) % 4];
+        ctx.beginPath();
+        ctx.ellipse(0, 0, Math.max(1.1, s * 0.07), Math.max(0.55, s * 0.028), 0, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   // ── Деревья и фонари вдоль аллеи ───────────────────────────────
@@ -471,7 +582,7 @@ export class Renderer {
       if (d < -3 || d > GAME.farDistance) continue;
       for (const side of [-1, 1]) {
         const type = (i + (side === 1 ? 1 : 0)) % 2 === 0 ? 'tree' : 'lamp';
-        items.push({ d, side, type, seed: i });
+        items.push({ d, side, type, seed: i, order: Math.floor(i / 2) });
       }
     }
 
@@ -485,7 +596,7 @@ export class Renderer {
       if (item.type === 'tree') {
         this.drawTree(ctx, x, y, s, item.seed);
       } else {
-        this.drawLamp(ctx, x, y, s, item.side);
+        this.drawLamp(ctx, x, y, s, item.side, item.order);
       }
     }
     ctx.globalAlpha = 1;
@@ -551,7 +662,7 @@ export class Renderer {
     ctx.fill();
   }
 
-  drawLamp(ctx, x, y, s, side) {
+  drawLamp(ctx, x, y, s, side, order = 0) {
     const towardTrack = -side;
 
     ctx.fillStyle = 'rgba(22, 64, 48, 0.18)';
@@ -583,8 +694,9 @@ export class Renderer {
     fillRR(ctx, lampX - s * 0.11, y - s * 2.0, s * 0.22, s * 0.13, s * 0.055, '#ffe3a1');
     fillRR(ctx, lampX - s * 0.14, y - s * 2.07, s * 0.28, s * 0.06, s * 0.025, '#173b63');
 
-    // Синий флаг ВятГУ на столбе.
-    if (s > 15) {
+    // Синий флажок с «В» — только на каждом четвёртом столбе, чтобы аллея не рябила.
+    const rareFlag = s > 20 && ((order % 4) + 4) % 4 === 0;
+    if (rareFlag) {
       const bx = x + towardTrack * s * 0.22;
       const by = y - s * 1.76;
       const bw = s * 0.42;
@@ -634,6 +746,8 @@ export class Renderer {
         if (!entity.taken) this.drawPower(ctx, x, y, s, time, entity.id, entity.power);
       } else if (entity.type === 'books') {
         this.drawBooks(ctx, x, y, s);
+      } else if (entity.type === 'barrier') {
+        this.drawBarrier(ctx, x, y, s, time);
       } else {
         this.drawFence(ctx, x, y, s);
       }
@@ -751,7 +865,7 @@ export class Renderer {
     }
   }
 
-  /** Бонусы: «Магнит» (бирюзовый жетон) и «×2 БРС» (золотой жетон). */
+  /** Бонусы: «Магнит» (бирюзовый жетон) и «×2 балла» (золотой жетон). */
   drawPower(ctx, x, y, s, time, seed, power) {
     const bob = 0.68 + 0.075 * Math.sin(time * 2.8 + seed * 1.3);
     const cy = y - bob * s;
@@ -920,6 +1034,84 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** Низкая перекладина с мигающими огоньками: под ней проезжают в приседе. */
+  drawBarrier(ctx, x, y, s, time = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    ctx.fillStyle = 'rgba(6, 22, 43, 0.22)';
+    ellipse(ctx, 0, 0.02 * s, 0.58 * s, 0.13 * s);
+    ctx.fill();
+
+    // Короткие стойки и их основания.
+    fillRR(ctx, -0.53 * s, -0.05 * s, 0.21 * s, 0.1 * s, 0.035 * s, '#153658');
+    fillRR(ctx, 0.32 * s, -0.05 * s, 0.21 * s, 0.1 * s, 0.035 * s, '#153658');
+    fillRR(ctx, -0.5 * s, -0.98 * s, 0.1 * s, 0.94 * s, 0.04 * s, '#173b63');
+    fillRR(ctx, 0.4 * s, -0.98 * s, 0.1 * s, 0.94 * s, 0.04 * s, '#173b63');
+
+    // Мигающие огоньки на верхушках стоек.
+    const blink = 0.5 + 0.5 * Math.sin(time * 6.5);
+    for (const lx of [-0.45 * s, 0.45 * s]) {
+      ctx.fillStyle = `rgba(255, 208, 96, ${0.2 + 0.24 * blink})`;
+      circle(ctx, lx, -1.0 * s, 0.16 * s);
+      ctx.fill();
+      ctx.fillStyle = '#ffc857';
+      circle(ctx, lx, -1.0 * s, 0.075 * s);
+      ctx.fill();
+      ctx.fillStyle = '#fff3c9';
+      circle(ctx, lx - 0.018 * s, -1.022 * s, 0.028 * s);
+      ctx.fill();
+    }
+
+    // Перекладина в сине-белую полоску — заметно ниже, чем ограждение.
+    const bx = -0.56 * s;
+    const by = -0.92 * s;
+    const bw = 1.12 * s;
+    const bh = 0.19 * s;
+    ctx.save();
+    rr(ctx, bx, by, bw, bh, 0.07 * s);
+    ctx.clip();
+    ctx.fillStyle = '#2f78bd';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = '#f7fbff';
+    for (let i = -1; i < 7; i += 1) {
+      const sx = bx + i * 0.21 * s;
+      ctx.beginPath();
+      ctx.moveTo(sx, by);
+      ctx.lineTo(sx + 0.075 * s, by);
+      ctx.lineTo(sx - 0.075 * s, by + bh);
+      ctx.lineTo(sx - 0.15 * s, by + bh);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    rr(ctx, bx, by, bw, bh, 0.07 * s);
+    ctx.strokeStyle = 'rgba(6, 22, 43, 0.3)';
+    ctx.lineWidth = Math.max(1, 0.028 * s);
+    ctx.stroke();
+
+    // Круглый значок со стрелкой вниз: подсказка «пригнись».
+    const signY = by + bh * 0.5;
+    ctx.fillStyle = '#fff7ec';
+    circle(ctx, 0, signY, 0.115 * s);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(6, 22, 43, 0.28)';
+    ctx.lineWidth = Math.max(1, 0.02 * s);
+    circle(ctx, 0, signY, 0.115 * s);
+    ctx.stroke();
+    ctx.strokeStyle = '#173b63';
+    ctx.lineWidth = Math.max(1.4, 0.04 * s);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-0.05 * s, signY - 0.035 * s);
+    ctx.lineTo(0, signY + 0.025 * s);
+    ctx.lineTo(0.05 * s, signY - 0.035 * s);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   // ── Бегун ──────────────────────────────────────────────────────
 
   drawPlayer(ctx, state) {
@@ -930,14 +1122,22 @@ export class Renderer {
 
     const x = cx + p.lanePos * laneSpacing;
     const lift = clamp01(p.jumpHeight || 0);
+    const slide = clamp01(p.slideAmount || 0);
     const phase = (p.runPhase || 0) * TAU;
     const swing = Math.sin(phase);
     const inAir = lift > 0.02;
+    const sliding = slide > 0.05;
 
-    // Тень на земле.
+    // Тень на земле: в приседе бегун становится шире.
     const shadowScale = 1 - 0.36 * lift;
     ctx.fillStyle = `rgba(6, 22, 43, ${0.24 - 0.09 * lift})`;
-    ellipse(ctx, x, baseY + 0.015 * u, 0.43 * u * shadowScale, 0.125 * u * shadowScale);
+    ellipse(
+      ctx,
+      x,
+      baseY + 0.015 * u,
+      0.43 * u * shadowScale * (1 + 0.28 * slide),
+      0.125 * u * shadowScale,
+    );
     ctx.fill();
 
     // Наклон при перестроении и мягкое покачивание после столкновения.
@@ -947,11 +1147,31 @@ export class Renderer {
       const decay = 1 - p.bumpTime / GAME.bumpRecover;
       wobble = Math.sin((p.bumpTime / GAME.bumpRecover) * TAU * 2) * 0.11 * decay;
     }
-    const bob = inAir ? 0 : -Math.abs(Math.sin(phase)) * 0.022 * u;
+    const bob = inAir || sliding ? 0 : -Math.abs(Math.sin(phase)) * 0.022 * u;
+
+    // Лёгкие «полосы скорости» по бокам, пока бегун присел.
+    if (sliding) {
+      ctx.save();
+      ctx.globalAlpha = 0.34 * slide;
+      ctx.strokeStyle = '#fff7e6';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 0.045 * u;
+      ctx.beginPath();
+      ctx.moveTo(x - 0.56 * u, baseY - 0.3 * u);
+      ctx.lineTo(x - (0.84 + 0.08 * slide) * u, baseY - 0.3 * u);
+      ctx.moveTo(x + 0.56 * u, baseY - 0.3 * u);
+      ctx.lineTo(x + (0.84 + 0.08 * slide) * u, baseY - 0.3 * u);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.translate(x, baseY - lift * 1.04 * u + bob);
-    ctx.rotate(lean + wobble);
+    ctx.rotate(lean + wobble + slide * 0.07);
+    if (slide > 0.001) {
+      // Присед: бегун становится ниже и чуть шире, ноги остаются на земле.
+      ctx.scale(1 + 0.2 * slide, 1 - 0.56 * slide);
+    }
 
     const skin = '#f0c197';
     const skinShade = '#dba77c';

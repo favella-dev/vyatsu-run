@@ -1,5 +1,5 @@
 // Клавиатура, свайпы и большие экранные кнопки.
-// В игре всего три действия: влево, вправо и прыжок.
+// В игре четыре действия: влево, вправо, прыжок и присед.
 
 const SWIPE_X = 26;
 const SWIPE_Y = 28;
@@ -10,11 +10,13 @@ function actionFromKey(event) {
   if (code === 'ArrowLeft' || code === 'KeyA') return 'left';
   if (code === 'ArrowRight' || code === 'KeyD') return 'right';
   if (code === 'ArrowUp' || code === 'KeyW' || code === 'Space') return 'jump';
+  if (code === 'ArrowDown' || code === 'KeyS') return 'slide';
 
   const key = (event.key || '').toLowerCase();
   if (key === 'arrowleft' || key === 'a' || key === 'ф') return 'left';
   if (key === 'arrowright' || key === 'd' || key === 'в') return 'right';
   if (key === 'arrowup' || key === 'w' || key === 'ц' || key === ' ') return 'jump';
+  if (key === 'arrowdown' || key === 's' || key === 'ы') return 'slide';
   return null;
 }
 
@@ -154,7 +156,7 @@ export class InputController {
     if (absX >= SWIPE_X && absX > absY * 1.15) {
       this.onAction(dx > 0 ? 'right' : 'left');
     } else if (absY >= SWIPE_Y && absY > absX * 1.05) {
-      if (dy < 0) this.onAction('jump'); // свайп вверх; свайп вниз просто игнорируем
+      this.onAction(dy < 0 ? 'jump' : 'slide'); // свайп вверх — прыжок, вниз — присед
     } else if (Math.hypot(dx, dy) <= TAP_DISTANCE && elapsed < 450) {
       this.onAction('jump'); // короткий тап по сцене — прыжок
     }

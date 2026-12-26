@@ -6,8 +6,11 @@
 // Динамика: три темпа (calm / brisk / storm), двойные ряды, «слалом» из двух близких
 // рядов, дуги монет над учебниками (берутся в прыжке), змейки монет и бонусы:
 //   • magnet — 8 секунд монеты собираются и из соседних полос;
-//   • double — 8 секунд монеты и вехи дают ×2 БРС;
+//   • double — 8 секунд монеты и вехи дают ×2 балла;
 //   • после каждой вехи (500 м) — короткий «разгон» +12% скорости на 3,2 с.
+//
+// Препятствия: стопку учебников перепрыгивают, под низкой перекладиной проезжают
+// в приседе, ограждение можно только обойти.
 
 import { GAME, PHRASES, normalizeTempo } from './config.js';
 import { clamp, easeOutCubic, lerp, pick, randomBetween } from './utils.js';
@@ -24,6 +27,14 @@ function shuffledLanes(rng) {
 
 function coin(id, lane, z, extra = {}) {
   return { id, kind: 'coin', lane, z, collected: false, high: false, arc: 0, ...extra };
+}
+
+/** Тип препятствия по вероятностям темпа: учебники — прыжок, перекладина — присед, ограждение — объезд. */
+function pickObstacleType(cfg, rng) {
+  const roll = rng();
+  if (roll < cfg.lowChance) return 'books';
+  if (roll < cfg.lowChance + cfg.barrierChance) return 'barrier';
+  return 'fence';
 }
 
 /**
@@ -54,7 +65,7 @@ export function generateRow({
   // ── Вторая половина «слалома» ────────────────────────────────
   if (follow) {
     const lane = order.find((candidate) => candidate !== blockLane) ?? order[0];
-    const type = rng() < cfg.lowChance ? 'books' : 'fence';
+    const type = pickObstacleType(cfg, rng);
     entities.push({ id: id++, kind: 'obstacle', type, lane, z, hit: false, cleared: false });
 
     const free = GAME.lanes.filter((candidate) => candidate !== lane);
@@ -72,7 +83,7 @@ export function generateRow({
   const blocked = order.slice(0, useDouble ? 2 : 1);
   let booksLane = null;
   for (const lane of blocked) {
-    const type = rng() < cfg.lowChance ? 'books' : 'fence';
+    const type = pickObstacleType(cfg, rng);
     if (type === 'books' && booksLane === null) booksLane = lane;
     entities.push({ id: id++, kind: 'obstacle', type, lane, z, hit: false, cleared: false });
   }
@@ -166,6 +177,8 @@ export class Game {
       laneT: 1,
       jumpTime: -1,
       jumpHeight: 0,
+      slideTime: -1,
+      slideAmount: 0,
       bumpTime: 99,
       invuln: 0,
       runPhase: 0,
@@ -179,7 +192,7 @@ export class Game {
     return GAME.tempos[this.tempo] || GAME.tempos.brisk;
   }
 
-  /** Баллы БРС: 1 за метр пути + бонусы (монеты и вехи, с учётом ×2). */
+  /** Баллы: 1 за метр пути + бонусы (монеты и вехи, с учётом ×2). */
   get score() {
     return Math.floor(this.distance) + this.bonusPoints;
   }
@@ -291,10 +304,25 @@ export class Game {
   jump() {
     const p = this.player;
     if (p.jumpTime >= 0) return false;
+    if (p.slideTime >= 0) {
+      // Из приседа можно сразу выпрыгнуть — так проще, если присел случайно.
+      p.slideTime = -1;
+      p.slideAmount = 0;
+    }
     p.jumpTime = 0;
     p.jumpHeight = 0;
     this.jumps += 1;
     this.emit('jump');
+    return true;
+  }
+
+  /** Присед: помогает проехать под низкой перекладиной. В воздухе не срабатывает. */
+  slide() {
+    const p = this.player;
+    if (p.jumpTime >= 0 || p.slideTime >= 0) return false;
+    p.slideTime = 0;
+    p.slideAmount = 0;
+    this.emit('slide');
     return true;
   }
 
@@ -341,6 +369,18 @@ export class Game {
       }
     }
 
+    // Присед: быстро пригнуться, немного проехать и плавно выпрямиться.
+    if (p.slideTime >= 0) {
+      p.slideTime += step;
+      if (p.slideTime >= GAME.slideDuration) {
+        p.slideTime = -1;
+        p.slideAmount = 0;
+      } else {
+        const t = p.slideTime / GAME.slideDuration;
+        p.slideAmount = clamp(Math.min(t / 0.14, (1 - t) / 0.22), 0, 1);
+      }
+    }
+
     p.invuln = Math.max(0, p.invuln - step);
     p.bumpTime = Math.min(99, p.bumpTime + step);
     p.coinFlash = Math.max(0, p.coinFlash - step);
@@ -348,7 +388,7 @@ export class Game {
     this.collide();
     if (this.cleanDistance > this.maxClean) this.maxClean = this.cleanDistance;
 
-    // Вехи каждые 500 метров: бонус БРС (×2 при активном «Отличнике») и короткий разгон.
+    // Вехи каждые 500 метров: бонус (×2 при активном «Отличнике») и короткий разгон.
     const reached = Math.floor(this.distance / GAME.milestoneStep);
     if (reached > this.milestones) {
       const first = this.milestones + 1;
@@ -435,25 +475,27 @@ export class Game {
         } else {
           this.doubleTime = GAME.doubleTime;
           this.doubles += 1;
-          this.addFloat('×2 БРС!', entity.lane, entity.z, '#ffd66b', 1.0);
+          this.addFloat('×2 балла!', entity.lane, entity.z, '#ffd66b', 1.0);
         }
         this.emit('power', { power: entity.power, lane: entity.lane });
         continue;
       }
 
       // ── Препятствия ───────────────────────────────────────────
-      if (entity.kind !== 'obstacle' || entity.hit) continue;
+      if (entity.kind !== 'obstacle' || entity.hit || entity.cleared) continue;
       if (Math.abs(d) > GAME.collideZ) continue;
       if (Math.abs(p.lanePos - entity.lane) > GAME.laneHitRadius) continue;
 
-      // Стопку учебников можно перепрыгнуть. Ограждение — только обойти.
-      if (entity.type === 'books' && p.jumpHeight >= GAME.jumpClearHeight) {
-        if (!entity.cleared) {
-          entity.cleared = true;
-          this.clears += 1;
-          this.addFloat('Прыжок!', entity.lane, entity.z, '#a9d7ff', 0.8);
-          this.emit('clear', { lane: entity.lane });
-        }
+      // Стопку учебников перепрыгивают, под низкой перекладиной проезжают в приседе.
+      // Ограждение нельзя ни перепрыгнуть, ни проехать — только обойти.
+      let passed = false;
+      if (entity.type === 'books' && p.jumpHeight >= GAME.jumpClearHeight) passed = true;
+      if (entity.type === 'barrier' && p.slideAmount >= GAME.slideClearHeight) passed = true;
+      if (passed) {
+        entity.cleared = true;
+        if (entity.type === 'books') this.clears += 1;
+        this.addFloat(entity.type === 'books' ? 'Прыжок!' : 'Проехали!', entity.lane, entity.z, '#a9d7ff', 0.8);
+        this.emit('clear', { lane: entity.lane, obstacle: entity.type });
         continue;
       }
 
@@ -466,13 +508,15 @@ export class Game {
       p.bumpTime = 0;
       p.invuln = GAME.invulnTime;
 
-      const phrases = entity.type === 'books' ? PHRASES.bumpBooks : PHRASES.bumpFence;
+      let phrases = PHRASES.bumpFence;
+      if (entity.type === 'books') phrases = PHRASES.bumpBooks;
+      else if (entity.type === 'barrier') phrases = PHRASES.bumpBarrier;
       this.emit('bump', {
         obstacle: entity.type,
         lane: entity.lane,
         message: pick(phrases, this.rng),
       });
-      this.addFloat(entity.type === 'books' ? 'Ой!' : 'Обойдёмся!', entity.lane, entity.z, '#ffffff', 0.9);
+      this.addFloat(entity.type === 'fence' ? 'Обойдёмся!' : 'Ой!', entity.lane, entity.z, '#ffffff', 0.9);
     }
   }
 }

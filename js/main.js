@@ -4,6 +4,7 @@
 
 import {
   GAME,
+  POWER_LABELS,
   TEMPO_INFO,
   buildGreeting,
   normalizeTempo,
@@ -28,7 +29,7 @@ import {
   buildAchievementEntries,
   evaluateAchievements,
 } from './achievements.js';
-import { formatNumber } from './utils.js';
+import { formatNumber, plural } from './utils.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -131,6 +132,7 @@ const idleScene = {
     lanePos: 0,
     targetLane: 0,
     jumpHeight: 0,
+    slideAmount: 0,
     runPhase: 0.18,
     bumpTime: 99,
     coinFlash: 0,
@@ -385,7 +387,7 @@ function updateBestLine() {
   if (score > 0) {
     els.bestLine.append('Личный рекорд: ');
     const strong = document.createElement('strong');
-    strong.textContent = `${formatNumber(score)} БРС`;
+    strong.textContent = `${formatNumber(score)} ${plural(score, 'балл', 'балла', 'баллов')}`;
     els.bestLine.append(strong, ` · ${formatNumber(distance)} м`);
   } else {
     els.bestLine.textContent = 'Личный рекорд появится после первой пробежки';
@@ -463,6 +465,9 @@ function handleEvents(events) {
       case 'jump':
         sound.play('jump');
         break;
+      case 'slide':
+        sound.play('slide');
+        break;
       case 'coin':
         coinSound = true;
         break;
@@ -473,7 +478,7 @@ function handleEvents(events) {
         if (event.power === 'magnet') {
           showBanner('Магнит! 8 секунд монеты собираются из соседних полос', 'power-magnet', 2300);
         } else {
-          showBanner('×2 БРС! 8 секунд баллы и вехи удваиваются', 'power-double', 2300);
+          showBanner(`${POWER_LABELS.double}! 8 секунд все награды удваиваются`, 'power-double', 2300);
         }
         sound.play('power');
         haptic('power');
@@ -485,7 +490,7 @@ function handleEvents(events) {
         break;
       case 'milestone':
         showBanner(
-          `${formatNumber(event.meters)} м! +${formatNumber(event.bonus)} БРС${event.doubled ? ' (×2)' : ''} и разгон`,
+          `${formatNumber(event.meters)} м! +${formatNumber(event.bonus)} ${plural(event.bonus, 'балл', 'балла', 'баллов')}${event.doubled ? ' (×2)' : ''} и разгон`,
           'milestone',
           2300,
         );
@@ -881,6 +886,7 @@ function init() {
       if (action === 'left') game.move(-1);
       else if (action === 'right') game.move(1);
       else if (action === 'jump') game.jump();
+      else if (action === 'slide') game.slide();
       handleEvents(game.takeEvents());
     },
     onStart: () => {

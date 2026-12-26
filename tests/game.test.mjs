@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GAME, PHRASES, buildGreeting, normalizeTempo } from '../js/config.js';
+import { GAME, PHRASES, POWER_LABELS, TEMPO_INFO, buildGreeting, normalizeTempo } from '../js/config.js';
 import { Game, generateRow } from '../js/game.js';
 import {
   ACHIEVEMENTS,
@@ -13,7 +13,7 @@ import {
   countUnlocked,
   evaluateAchievements,
 } from '../js/achievements.js';
-import { createSeededRng, formatNumber, wrap } from '../js/utils.js';
+import { createSeededRng, formatNumber, plural, wrap } from '../js/utils.js';
 import {
   loadAchievements,
   loadBest,
@@ -103,7 +103,7 @@ test('тихий темп: всегда ровно одно препятстви
 
     const occupied = new Set(obstacles.map((o) => o.lane));
     assert.ok([-1, 0, 1].includes(obstacles[0].lane));
-    assert.ok(['books', 'fence'].includes(obstacles[0].type));
+    assert.ok(['books', 'barrier', 'fence'].includes(obstacles[0].type));
     const booksLane = obstacles[0].type === 'books' ? obstacles[0].lane : null;
     for (const coin of coins) {
       if (coin.high) {
@@ -220,12 +220,31 @@ test('«слалом»: второй ряд ставит одно препятс
     assert.equal(row.pattern, 'line');
     assert.equal(obstacles.length, 1);
     assert.notEqual(obstacles[0].lane, blockLane, 'второе препятствие не в той же полосе');
-    assert.ok(['books', 'fence'].includes(obstacles[0].type));
+    assert.ok(['books', 'barrier', 'fence'].includes(obstacles[0].type));
     assert.ok(coins.length === 2 || coins.length === 3);
     for (const coin of coins) {
       assert.notEqual(coin.lane, obstacles[0].lane);
       assert.equal(coin.high, false);
     }
+  }
+});
+
+test('в рядах встречаются все три вида препятствий: учебники, перекладина и ограждение', () => {
+  for (const tempo of ['calm', 'brisk', 'storm']) {
+    const counts = { books: 0, barrier: 0, fence: 0 };
+    const rng = createSeededRng(303);
+    let rows = 0;
+    for (let i = 0; i < 800; i += 1) {
+      const { entities } = generateRow({ z: 30 + i * 12, tempo, rng, nextId: 1 });
+      rows += 1;
+      for (const entity of entities) {
+        if (entity.kind === 'obstacle') counts[entity.type] += 1;
+      }
+    }
+    assert.ok(counts.books > counts.barrier, `${tempo}: учебники встречаются чаще перекладин`);
+    assert.ok(counts.barrier > 40, `${tempo}: перекладины встречаются регулярно (${counts.barrier})`);
+    assert.ok(counts.fence > 30, `${tempo}: ограждения встречаются регулярно (${counts.fence})`);
+    assert.ok(counts.books + counts.barrier + counts.fence >= rows);
   }
 });
 
@@ -271,6 +290,35 @@ test('прыжок один: второго прыжка в воздухе не�
   assert.equal(game.jump(), true, 'на земле прыгать можно снова');
 });
 
+test('присед: срабатывает на земле, не запускается в воздухе и отменяется прыжком', () => {
+  const game = makeGame('calm', 5);
+  isolate(game, []);
+  assert.equal(game.slide(), true);
+  assert.equal(game.slide(), false, 'повторный присед не продлевает');
+  assert.equal(game.takeEvents().filter((e) => e.type === 'slide').length, 1);
+  simulate(game, GAME.slideDuration * 0.3);
+  assert.ok(game.player.slideAmount > 0.99, 'в середине приседа бегун полностью пригнулся');
+  simulate(game, GAME.slideDuration * 0.55);
+  assert.ok(game.player.slideAmount > 0, 'к концу приседа бегун плавно выпрямляется');
+  simulate(game, GAME.slideDuration * 0.3);
+  assert.equal(game.player.slideTime, -1);
+  assert.equal(game.player.slideAmount, 0, 'после приседа поза обычная');
+
+  // В воздухе присед не запускается...
+  assert.equal(game.jump(), true);
+  assert.equal(game.slide(), false);
+  simulate(game, GAME.jumpDuration + 0.02);
+  // ...а из приседа можно сразу выпрыгнуть.
+  assert.equal(game.slide(), true);
+  simulate(game, 0.15);
+  assert.ok(game.player.slideAmount > 0.99);
+  assert.equal(game.jump(), true, 'прыжок отменяет присед');
+  assert.equal(game.player.slideTime, -1);
+  assert.equal(game.player.slideAmount, 0);
+  assert.ok(game.player.jumpTime >= 0);
+  game.takeEvents();
+});
+
 // ── Столкновения без проигрыша ──────────────────────────────────
 
 test('стопку учебников можно перепрыгнуть', () => {
@@ -286,6 +334,44 @@ test('стопку учебников можно перепрыгнуть', () =
   assert.equal(game.entities[0].cleared, true);
   assert.equal(game.clears, 1);
   assert.equal(game.takeEvents().some((e) => e.type === 'bump'), false);
+});
+
+test('под низкой перекладиной проезжают в приседе — без столкновения', () => {
+  const game = makeGame('calm', 42);
+  const barrier = { id: 1, kind: 'obstacle', type: 'barrier', lane: 0, z: 10, hit: false, cleared: false };
+  isolate(game, [barrier]);
+  let slid = false;
+  const events = [];
+  simulate(game, 1.5, (g) => {
+    if (!slid && g.distance >= 6.0) slid = g.slide();
+    events.push(...g.takeEvents());
+  });
+  assert.equal(slid, true);
+  assert.equal(game.bumpCount, 0, 'в приседе перекладина не мешает');
+  assert.equal(barrier.hit, false);
+  assert.equal(barrier.cleared, true);
+  assert.equal(game.clears, 0, 'счётчик перепрыгнутых учебников не меняется');
+  const clear = events.find((e) => e.type === 'clear');
+  assert.ok(clear && clear.obstacle === 'barrier');
+  assert.equal(events.some((e) => e.type === 'bump'), false);
+  assert.equal(game.player.slideTime, -1);
+  assert.equal(game.player.slideAmount, 0, 'после приседа бегун снова выпрямился');
+});
+
+test('низкая перекладина не перепрыгивается: без приседа — доброе сообщение', () => {
+  const jumper = makeGame('calm', 42);
+  isolate(jumper, [{ id: 1, kind: 'obstacle', type: 'barrier', lane: 0, z: 10, hit: false, cleared: false }]);
+  let jumped = false;
+  simulate(jumper, 1.1, (g) => {
+    if (!jumped && g.distance >= 6.1) jumped = g.jump();
+  });
+  assert.equal(jumped, true);
+  assert.equal(jumper.bumpCount, 1, 'в прыжке перекладина всё равно мешает');
+  const bump = jumper.takeEvents().find((e) => e.type === 'bump');
+  assert.ok(bump && bump.obstacle === 'barrier');
+  assert.ok(PHRASES.bumpBarrier.includes(bump.message));
+  assert.equal(jumper.entities[0].cleared, false);
+  assert.ok(jumper.distance > 9, 'бег продолжился');
 });
 
 test('ограждение нельзя перепрыгнуть, но проигрыша всё равно нет', () => {
@@ -353,7 +439,7 @@ test('баллы никогда не уменьшаются — проигрыш
   game.takeEvents();
 });
 
-// ── Монеты, бонусы и БРС ────────────────────────────────────────
+// ── Монеты, бонусы и баллы ──────────────────────────────────────
 
 test('монеты собираются только в своей полосе и ровно один раз', () => {
   const game = makeGame('calm', 42);
@@ -448,7 +534,7 @@ test('бонус ×2 удваивает монеты, вехи и не умен�
   const events = [];
   simulate(game, 0.6, (g) => events.push(...g.takeEvents()));
   assert.equal(game.coins, 1);
-  assert.equal(game.bonusPoints, GAME.coinValue * 2, 'монета при ×2 стоит 20 БРС');
+  assert.equal(game.bonusPoints, GAME.coinValue * 2, 'монета при ×2 стоит 20 баллов');
   assert.equal(events.find((e) => e.type === 'coin').value, GAME.coinValue * 2);
   assert.ok(game.doubleTime < 8 && game.doubleTime > 7, 'таймер ×2 тикает');
 
@@ -510,7 +596,7 @@ test('бонусы «Магнит» и «×2» подбираются в сво�
   assert.equal(missed.magnetTime, 0);
 });
 
-test('каждые 500 метров дают веху, бонус БРС и короткий разгон', () => {
+test('каждые 500 метров дают веху, бонус баллов и короткий разгон', () => {
   const game = makeGame('calm', 11);
   isolate(game, []);
   const events = [];
@@ -631,6 +717,7 @@ test('долгая пробежка во всех темпах: ряды не п
       // Простой «автопилот»: иногда меняет полосу и прыгает.
       if (i % 47 === 0) game.move(game.rng() < 0.5 ? -1 : 1);
       if (i % 61 === 0) game.jump();
+      if (i % 89 === 0) game.slide();
       game.update(1 / 30);
       for (const event of game.takeEvents()) {
         seen.add(event.type);
@@ -667,6 +754,7 @@ test('долгая пробежка во всех темпах: ряды не п
     }
     assert.ok(game.distance > (tempo === 'calm' ? 900 : 1200), `за 2 минуты в ${tempo} пробегаем много`);
     assert.ok(seen.has('bump'), 'столкновения без проигрыша случаются');
+    assert.ok(seen.has('slide'), 'присед во время пробежки срабатывает');
     assert.ok(game.entities.length > 0, 'впереди всегда есть что рисовать');
     assert.equal(powerEvents, game.powerUps, 'события бонусов совпадают со счётчиком');
   }
@@ -819,6 +907,25 @@ test('экран достижений: прогресс, проценты и п�
   assert.ok(unknown.every((entry) => entry.done === false || entry.id === 'collector-10'));
 });
 
+test('тексты игры — без сокращения «БРС» и с понятными названиями', () => {
+  const sources = [
+    JSON.stringify(PHRASES),
+    JSON.stringify(TEMPO_INFO),
+    JSON.stringify(POWER_LABELS),
+    ...ACHIEVEMENTS.flatMap((definition) => [definition.title, definition.desc]),
+  ];
+  for (const source of sources) {
+    assert.equal(source.includes('БРС'), false, `встретилось сокращение: ${source}`);
+  }
+  assert.equal(POWER_LABELS.double, '×2 балла');
+  assert.ok(PHRASES.bumpBarrier.length >= 3);
+  for (const phrases of Object.values(PHRASES)) {
+    for (const phrase of phrases) {
+      assert.ok(phrase.length >= 15 && phrase.length <= 70, `неудачная длина фразы: ${phrase}`);
+    }
+  }
+});
+
 // ── Настройки, рекорд, статистика, хранилище ────────────────────
 
 test('настройки: значения по умолчанию, миграция старой галочки и устойчивость к мусору', () => {
@@ -946,12 +1053,20 @@ test('хранилище не роняет игру, если запрещено
 
 // ── Утилиты и приветствие ───────────────────────────────────────
 
-test('утилиты: формат чисел, перенос по кругу, детерминированный ГПСЧ', () => {
+test('утилиты: формат чисел, склонения, перенос по кругу, детерминированный ГПСЧ', () => {
   assert.equal(formatNumber(0), '0');
   assert.match(formatNumber(1250), /^1\D250$/);
   assert.match(formatNumber(19_000), /^19\D000$/);
   assert.equal(formatNumber(-5), '0');
   assert.equal(formatNumber(NaN), '0');
+  assert.equal(plural(0, 'балл', 'балла', 'баллов'), 'баллов');
+  assert.equal(plural(1, 'балл', 'балла', 'баллов'), 'балл');
+  assert.equal(plural(2, 'балл', 'балла', 'баллов'), 'балла');
+  assert.equal(plural(5, 'балл', 'балла', 'баллов'), 'баллов');
+  assert.equal(plural(11, 'балл', 'балла', 'баллов'), 'баллов');
+  assert.equal(plural(21, 'балл', 'балла', 'баллов'), 'балл');
+  assert.equal(plural(112, 'балл', 'балла', 'баллов'), 'баллов');
+  assert.equal(plural(1250, 'балл', 'балла', 'баллов'), 'баллов');
   assert.equal(wrap(-1, 10), 9);
   assert.equal(wrap(12, 10), 2);
 

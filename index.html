@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="description" content="ВЯТГУ RUN — динамичная бесконечная пробежка по аллее ВятГУ в Кирове: три темпа, бонусы, достижения. Без проигрышей, таймеров и рекламы. Мини-приложение для MAX.">
   <meta property="og:title" content="ВЯТГУ RUN — беги на пару">
-  <meta property="og:description" content="Мини-игра в тематике ВятГУ: три дорожки, баллы БРС, бонусы, достижения и никаких проигрышей.">
+  <meta property="og:description" content="Мини-игра в тематике ВятГУ: три дорожки, баллы за путь и монеты, бонусы, достижения и никаких проигрышей.">
   <meta property="og:type" content="website">
   <title>ВЯТГУ RUN — беги на пару</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
@@ -27,8 +27,8 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.6"/><rect x="14" y="5" width="4" height="14" rx="1.6"/></svg>
         </button>
         <div class="hud__stats">
-          <div class="stat stat--score" title="Баллы БРС: 1 за метр пути, 10 за монету, +50 за каждые 500 метров">
-            <span class="stat__label">БРС</span>
+          <div class="stat stat--score" title="Баллы: 1 за метр пути, 10 за монету, +50 за каждые 500 метров">
+            <span class="stat__label">Баллы</span>
             <strong class="stat__value" id="hud-score">0</strong>
           </div>
           <div class="stat" title="Пройденный путь">
@@ -38,7 +38,7 @@
         </div>
         <div id="run-powers" class="powers" aria-live="off" hidden>
           <span class="power-chip power-chip--magnet" id="hud-magnet" hidden>Магнит <b id="hud-magnet-time"></b></span>
-          <span class="power-chip power-chip--double" id="hud-double" hidden>×2 БРС <b id="hud-double-time"></b></span>
+          <span class="power-chip power-chip--double" id="hud-double" hidden>×2 балла <b id="hud-double-time"></b></span>
           <span class="power-chip power-chip--surge" id="hud-surge" hidden>Разгон <b id="hud-surge-time"></b></span>
         </div>
       </header>
@@ -54,6 +54,10 @@
         <button class="control-btn control-btn--jump" type="button" data-action="jump" aria-label="Прыжок">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
           <span>прыжок</span>
+        </button>
+        <button class="control-btn control-btn--slide" type="button" data-action="slide" aria-label="Присед под низкой перекладиной">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l6 6 6-6M6 11l6 6 6-6"/></svg>
+          <span>присед</span>
         </button>
         <button class="control-btn" type="button" data-action="right" aria-label="Шаг вправо">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
@@ -102,7 +106,7 @@
               <button class="tempo-btn" type="button" role="radio" aria-checked="true" data-tempo-set="brisk">Бодрый</button>
               <button class="tempo-btn" type="button" role="radio" aria-checked="false" data-tempo-set="storm">Огонь</button>
             </div>
-            <p class="tempo-hint" id="tempo-hint-start">Динамично: двойные ряды, слалом, змейки монет и разгон до 28 м/с.</p>
+            <p class="tempo-hint" id="tempo-hint-start">Динамично: иногда два препятствия в ряду, повороты между полосами, змейки монет и скорость до 28 метров в секунду.</p>
           </div>
 
           <div class="btn-row start-row">
@@ -114,11 +118,12 @@
           </div>
 
           <p class="howto howto--keys">
-            <span><kbd>←</kbd><kbd>→</kbd> обойти</span>
+            <span><kbd>←</kbd><kbd>→</kbd> сменить полосу</span>
             <span><kbd>↑</kbd> или <kbd>Пробел</kbd> прыжок</span>
+            <span><kbd>↓</kbd> или <kbd>S</kbd> присед</span>
             <span><kbd>Esc</kbd> пауза</span>
           </p>
-          <p class="howto howto--touch">Свайп влево-вправо — обойти · тап — прыжок</p>
+          <p class="howto howto--touch">Свайпы: влево-вправо — сменить полосу, вверх — прыжок, вниз — присед. Тап — прыжок.</p>
           <p class="best-line" id="best-line">Личный рекорд появится после первой пробежки</p>
         </div>
       </section>
@@ -132,7 +137,7 @@
 
           <div class="pause-stats" aria-label="Результат пробежки">
             <div class="pause-stat">
-              <span>БРС</span>
+              <span>Баллы</span>
               <strong id="pause-score">0</strong>
             </div>
             <div class="pause-stat">
@@ -206,7 +211,7 @@
           <div class="setting setting--stack">
             <div class="setting__text">
               <strong>Темп</strong>
-              <small id="tempo-hint-settings">Динамично: двойные ряды, слалом, змейки монет и разгон до 28 м/с.</small>
+              <small id="tempo-hint-settings">Динамично: иногда два препятствия в ряду, повороты между полосами, змейки монет и скорость до 28 метров в секунду.</small>
             </div>
             <div class="tempo-picker" role="radiogroup" aria-label="Темп пробежки" data-tempo-group="settings">
               <button class="tempo-btn" type="button" role="radio" aria-checked="false" data-tempo-set="calm">Тихий</button>

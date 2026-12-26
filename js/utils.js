@@ -35,6 +35,16 @@ export function randomBetween(min, max, rng = Math.random) {
   return min + (max - min) * rng();
 }
 
+/** Русское склонение после числа: plural(5, 'балл', 'балла', 'баллов') → «баллов». */
+export function plural(value, one, few, many) {
+  const n = Math.abs(Math.trunc(Number(value) || 0)) % 100;
+  const last = n % 10;
+  if (n >= 11 && n <= 14) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
+
 let numberFormatter = null;
 
 /** 1250 → «1 250». Использует локализованные пробелы, если Intl доступен. */
